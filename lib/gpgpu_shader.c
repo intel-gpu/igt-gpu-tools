@@ -773,9 +773,9 @@ void gpgpu_shader__write_aip(struct gpgpu_shader *shdr, uint32_t y_offset)
 {
 	emit_iga64_code(shdr, media_block_write_aip, R"(
 // Payload
-(W)	mov(1)		r5.0:ud		cr0.2:ud
-	SET_THREAD_SPACE_ADDR(r4, 0, ARG(0):ud, 4)
-(W)	STORE_SPACE_DW(r4, r5)
+(W)	mov(1)		r7.0:ud		cr0.2:ud
+	SET_THREAD_SPACE_ADDR(r6, 0, ARG(0):ud, 4)
+(W)	STORE_SPACE_DW(r6, r7)
 	)", y_offset);
 }
 
@@ -876,9 +876,9 @@ void gpgpu_shader__write_on_exception(struct gpgpu_shader *shdr, uint32_t value,
 void gpgpu_shader__end_system_routine(struct gpgpu_shader *shdr)
 {
 	emit_iga64_code(shdr, end_system_routine, R"(
-(W)	mov(1)		f0.0:ud		0x0:ud
-(W)	and(1)(ne)f0.0	null:ud		cr0.1:ud	0x80000000:ud
-(W&f0.0)or(1)		cr0.0:ud	cr0.0:ud	0x8000:ud
+(W)	mov(1)		f1.0:ud		0x0:ud
+(W)	and(1)(ne)f1.0	null:ud		cr0.1:ud	0x80000000:ud
+(W&f1.0)or(1)		cr0.0:ud	cr0.0:ud	0x8000:ud
 // clear all exceptions, except read only bit
 (W)	and(1)		cr0.1:ud	cr0.1:ud	0x047fffff:ud
 // return to an application
