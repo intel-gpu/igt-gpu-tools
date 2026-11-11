@@ -36,6 +36,7 @@
 #include "igt_aux.h"
 #include "igt_core.h"
 #include "igt_eld.h"
+#include "igt_kmod.h"
 
 #define ELD_PREFIX "eld#"
 #define ELD_DELIM " \t"
@@ -318,8 +319,15 @@ static bool eld_has_nodes(void)
  * for a bounded amount of time before giving up to avoid spurious skips. */
 bool eld_is_supported(void)
 {
-	return igt_wait(eld_has_nodes(), ELD_SUPPORTED_TIMEOUT_MS,
-			ELD_SUPPORTED_INTERVAL_MS);
+	bool supported = igt_wait(eld_has_nodes(), ELD_SUPPORTED_TIMEOUT_MS,
+				   ELD_SUPPORTED_INTERVAL_MS);
+
+	if (!supported)
+		igt_warn("No eld# nodes found; snd_hda_intel loaded: %s, snd_hda_core loaded: %s\n",
+			 igt_kmod_is_loaded("snd_hda_intel") ? "yes" : "no",
+			 igt_kmod_is_loaded("snd_hda_core") ? "yes" : "no");
+
+	return supported;
 }
 
 #define ELD_MAX_SIZE 256
