@@ -1120,6 +1120,149 @@ void igt_system_suspend_autoresume(enum igt_suspend_state state,
 	close(power_dir);
 }
 
+static bool igt_aux_hibernation_supported(void)
+{
+	char buffer[2048];
+	ssize_t state_bytes;
+	size_t cmdline_bytes;
+	FILE *cmdline;
+	int fd;
+
+	fd = open("/sys/power/state", O_RDONLY);
+	if (fd < 0) {
+		igt_debug("Failed to open /sys/power/state\n");
+		return false;
+	}
+
+	state_bytes = read(fd, buffer, sizeof(buffer) - 1);
+	close(fd);
+	if (state_bytes <= 0) {
+		igt_debug("Failed to read /sys/power/state\n");
+		return false;
+	}
+
+	buffer[state_bytes] = '\0';
+	if (!strstr(buffer, "disk")) {
+		igt_debug("Hibernation (suspend to disk) is not supported on this system.\n");
+		return false;
+	}
+
+	cmdline = fopen("/proc/cmdline", "r");
+	if (!cmdline) {
+		igt_debug("Failed to open /proc/cmdline\n");
+		return false;
+	}
+
+	cmdline_bytes = fread(buffer, 1, sizeof(buffer) - 1, cmdline);
+	fclose(cmdline);
+	buffer[cmdline_bytes] = '\0';
+	if (!strstr(buffer, "resume=")) {
+		igt_debug("Kernel does not have 'resume' parameter configured for hibernation.\n");
+		return false;
+	}
+
+	return true;
+}
+
+static bool igt_aux_ensure_grub_boots_same_kernel(void)
+{
+	char cmdline[1024];
+	char current_kernel[256];
+	char last_menuentry[512] = "";
+	char grub_entry[512];
+	char command[1024];
+	char line[1024];
+	FILE *cmdline_file, *grub_cfg;
+	char *kernel_arg, *kernel_end;
+	bool kernel_found = false;
+
+	cmdline_file = fopen("/proc/cmdline", "r");
+	if (!cmdline_file) {
+		igt_debug("Failed to open /proc/cmdline\n");
+		return false;
+	}
+
+	if (!fgets(cmdline, sizeof(cmdline), cmdline_file)) {
+		fclose(cmdline_file);
+		igt_debug("Failed to read /proc/cmdline\n");
+		return false;
+	}
+	fclose(cmdline_file);
+
+	kernel_arg = strstr(cmdline, "BOOT_IMAGE=");
+	if (!kernel_arg) {
+		igt_debug("BOOT_IMAGE= not found in /proc/cmdline\n");
+		return false;
+	}
+
+	kernel_arg += strlen("BOOT_IMAGE=");
+	kernel_end = strchr(kernel_arg, ' ');
+	if (!kernel_end)
+		kernel_end = kernel_arg + strlen(kernel_arg);
+
+	snprintf(current_kernel, sizeof(current_kernel), "%.*s",
+		 (int)(kernel_end - kernel_arg), kernel_arg);
+	igt_debug("Current kernel image: %s\n", current_kernel);
+
+	grub_cfg = fopen("/boot/grub/grub.cfg", "r");
+	if (!grub_cfg) {
+		igt_debug("Failed to open GRUB configuration file\n");
+		return false;
+	}
+
+	while (fgets(line, sizeof(line), grub_cfg)) {
+		if (strstr(line, "menuentry")) {
+			char *start = strchr(line, '\'');
+			char *end = start ? strchr(start + 1, '\'') : NULL;
+
+			if (start && end)
+				snprintf(last_menuentry, sizeof(last_menuentry), "%.*s",
+					 (int)(end - start - 1), start + 1);
+		}
+
+		if (strstr(line, current_kernel)) {
+			snprintf(grub_entry, sizeof(grub_entry), "%s", last_menuentry);
+			kernel_found = true;
+			break;
+		}
+	}
+	fclose(grub_cfg);
+
+	if (!kernel_found) {
+		igt_debug("Failed to find matching GRUB entry for kernel: %s\n",
+			  current_kernel);
+		return false;
+	}
+
+	snprintf(command, sizeof(command), "grub-reboot \"%s\"", grub_entry);
+	if (system(command) != 0) {
+		igt_debug("Failed to set GRUB boot target to: %s\n", grub_entry);
+		return false;
+	}
+
+	igt_debug("Set GRUB to boot kernel: %s (GRUB entry: %s)\n",
+		  current_kernel, grub_entry);
+	return true;
+}
+
+/**
+ * igt_system_hibernate_autoresume:
+ *
+ * Prepare GRUB to boot the running kernel on the next boot, then perform a
+ * full suspend-to-disk cycle and automatically resume.
+ */
+void igt_system_hibernate_autoresume(void)
+{
+	igt_require_f(igt_aux_hibernation_supported(),
+		      "Kernel is not configured for hibernation resume\n");
+	igt_require_f(igt_get_total_swap_mb(),
+		      "Suspend to disk requires swap space.\n");
+	igt_require_f(igt_aux_ensure_grub_boots_same_kernel(),
+		      "Couldn't find correct kernel in grub.cfg\n");
+
+	igt_system_suspend_autoresume(SUSPEND_STATE_DISK, SUSPEND_TEST_NONE);
+}
+
 static int original_autoresume_delay;
 
 static void igt_restore_autoresume_delay(int sig)
