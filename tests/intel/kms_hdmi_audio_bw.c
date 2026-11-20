@@ -530,7 +530,10 @@ static void test_audio_recovery(data_t *data, enum igt_suspend_state state,
 					   data->output->config.connector,
 					   DRM_MODE_DPMS_ON);
 	} else {
-		igt_system_suspend_autoresume(state, SUSPEND_TEST_NONE);
+		if (state == SUSPEND_STATE_DISK)
+			igt_system_hibernate_autoresume();
+		else
+			igt_system_suspend_autoresume(state, SUSPEND_TEST_NONE);
 	}
 
 	wait_for_eld();
