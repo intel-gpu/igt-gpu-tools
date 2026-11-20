@@ -197,17 +197,15 @@ static void _test_plane_colorops(data_t *data,
 		igt_assert_crc_equal(crc_ref, &crc_pipe);
 }
 
-static void test_plane_colorops(data_t *data, igt_crtc_t *crtc,
-				const color_t *fb_colors,
-				const color_t *exp_colors,
-				kms_colorop_t *colorops[])
+static void test_colorops_on_planes(data_t *data, igt_crtc_t *crtc,
+				    const color_t *fb_colors, igt_crc_t *ref_crc,
+				    kms_colorop_t *colorops[], uint32_t input_format)
 {
 	int n_planes = crtc->n_planes;
+	int first_plane = -1, last_plane = -1;
+	bool in_simulation = igt_run_in_simulation();
 	igt_output_t *output = data->output;
 	igt_plane_t *plane;
-	igt_crc_t ref_crc;
-
-	capture_ref_crc(data, output, exp_colors, &ref_crc);
 
 	for (int plane_id = 0; plane_id < n_planes; plane_id++) {
 		plane = igt_output_get_plane(output, plane_id);
@@ -215,11 +213,38 @@ static void test_plane_colorops(data_t *data, igt_crtc_t *crtc,
 		if (!igt_plane_has_prop(plane, IGT_PLANE_COLOR_PIPELINE))
 			continue;
 
+		if (first_plane < 0)
+			first_plane = plane_id;
+
+		last_plane = plane_id;
+	}
+
+	for (int plane_id = 0; plane_id < n_planes; plane_id++) {
+		plane = igt_output_get_plane(output, plane_id);
+
+		if (!igt_plane_has_prop(plane, IGT_PLANE_COLOR_PIPELINE))
+			continue;
+
+		if (in_simulation &&
+		    plane_id != first_plane && plane_id != last_plane)
+			continue;
+
 		igt_dynamic_f("pipe-%s-plane-%u", igt_crtc_name(crtc), plane_id)
 			_test_plane_colorops(data, plane, fb_colors,
-					     &ref_crc, colorops,
-					     DRM_FORMAT_XRGB8888);
+					     ref_crc, colorops, input_format);
 	}
+}
+
+static void test_plane_colorops(data_t *data, igt_crtc_t *crtc,
+				const color_t *fb_colors,
+				const color_t *exp_colors,
+				kms_colorop_t *colorops[])
+{
+	igt_crc_t ref_crc;
+
+	capture_ref_crc(data, data->output, exp_colors, &ref_crc);
+	test_colorops_on_planes(data, crtc, fb_colors, &ref_crc, colorops,
+				DRM_FORMAT_XRGB8888);
 }
 
 static void
@@ -406,12 +431,8 @@ static void test_plane_fixed_matrix_colorops(data_t *data, igt_crtc_t *crtc,
 					     const color_t *fb_colors,
 					     kms_colorop_t *colorops[])
 {
-	int n_planes = crtc->n_planes;
-	int first_plane = -1, last_plane = -1;
-	bool in_simulation = igt_run_in_simulation();
 	igt_output_t *output = data->output;
 	drmModeModeInfo *mode = data->mode;
-	igt_plane_t *plane;
 	igt_crc_t ref_crc;
 	struct igt_fb yuv_fb;
 	enum igt_color_encoding encoding;
@@ -435,34 +456,8 @@ static void test_plane_fixed_matrix_colorops(data_t *data, igt_crtc_t *crtc,
 	capture_sw_converted_ref_crc(data, output, &yuv_fb, &ref_crc);
 	igt_remove_fb(data->drm_fd, &yuv_fb);
 
-	/* Get first & last planes supporting color pipeline. */
-	for (int plane_id = 0; plane_id < n_planes; plane_id++) {
-		plane = igt_output_get_plane(output, plane_id);
-
-		if (!igt_plane_has_prop(plane, IGT_PLANE_COLOR_PIPELINE))
-			continue;
-
-		if (first_plane < 0)
-			first_plane = plane_id;
-
-		last_plane = plane_id;
-	}
-
-	for (int plane_id = 0; plane_id < n_planes; plane_id++) {
-		plane = igt_output_get_plane(output, plane_id);
-
-		if (!igt_plane_has_prop(plane, IGT_PLANE_COLOR_PIPELINE))
-			continue;
-
-		if (in_simulation &&
-		    plane_id != first_plane && plane_id != last_plane)
-			continue;
-
-		igt_dynamic_f("pipe-%s-plane-%u", igt_crtc_name(crtc), plane_id)
-			_test_plane_colorops(data, plane, fb_colors,
-					     &ref_crc, colorops,
-					     DRM_FORMAT_YUYV);
-	}
+	test_colorops_on_planes(data, crtc, fb_colors, &ref_crc, colorops,
+				DRM_FORMAT_YUYV);
 }
 
 /**
