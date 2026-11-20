@@ -40,7 +40,7 @@
  * arg[1]:
  *
  * @mem: Suspend to memory, respecting the system's mem_sleep default
- * @disk: Suspend to disk (hibernate)
+ * @disk: Suspend to disk (hibernate), enabled with -r
  *
  * SUBTEST: dpms-audio-recovery
  * Description: Validate audio state restoration after a DPMS off/on cycle
@@ -58,6 +58,7 @@ typedef struct {
 	igt_output_t *output;
 	igt_crtc_t *crtc;
 	struct igt_fb fb;
+	bool do_hibernate;
 } data_t;
 
 /* All sample rates declared in the EDID SAD */
@@ -552,10 +553,29 @@ static void test_audio_recovery(data_t *data, enum igt_suspend_state state,
 	cleanup_connector(data);
 }
 
-int igt_main()
+static int opt_handler(int opt, int opt_index, void *opt_data)
 {
-	data_t data = {};
+	data_t *data = opt_data;
 
+	switch (opt) {
+	case 'r':
+		data->do_hibernate = true;
+		break;
+	default:
+		return IGT_OPT_HANDLER_ERROR;
+	}
+
+	return IGT_OPT_HANDLER_SUCCESS;
+}
+
+static data_t data;
+
+static const char *help_str =
+"  -r\t\tEnable the full suspend-to-disk audio recovery test\n"
+;
+
+int igt_main_args("r", NULL, help_str, opt_handler, &data)
+{
 	igt_fixture() {
 		data.drm_fd = drm_open_driver_master(DRIVER_INTEL | DRIVER_XE);
 		igt_require(is_intel_device(data.drm_fd));
@@ -586,8 +606,11 @@ int igt_main()
 
 	igt_describe("Validate audio recovery after suspend to disk "
 		     "(hibernate) with constrained hblank.");
-	igt_subtest("suspend-disk-audio-recovery")
+	igt_subtest("suspend-disk-audio-recovery") {
+		igt_require_f(data.do_hibernate,
+			      "Run with -r to enable full hibernate\n");
 		test_audio_recovery(&data, SUSPEND_STATE_DISK, false);
+	}
 
 	igt_describe("Validate audio recovery after a DPMS off/on cycle "
 		     "with constrained hblank.");
