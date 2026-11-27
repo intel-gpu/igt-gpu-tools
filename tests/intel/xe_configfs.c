@@ -26,7 +26,8 @@
 static char bus_addr[NAME_MAX];
 static struct pci_device *pci_dev;
 static char *snd_driver;
-
+static int configfs_fd = -1;
+static int configfs_group_fd = -1;
 static bool configfs_group_preexisting;
 
 static bool check_registers(const uint32_t reg[], const uint32_t val[],
@@ -54,18 +55,36 @@ out:
 	return ret;
 }
 
+static void close_configfs_group(void)
+{
+	if (configfs_group_fd < 0)
+		return;
+
+	igt_configfs_close_device_group(configfs_fd, bus_addr, configfs_group_fd,
+					configfs_group_preexisting);
+	configfs_group_fd = -1;
+	configfs_group_preexisting = false;
+}
+
+static int create_configfs_group(void)
+{
+	close_configfs_group();
+	configfs_group_fd = igt_configfs_create_device_group(configfs_fd, bus_addr,
+							     &configfs_group_preexisting);
+
+	return configfs_group_fd;
+}
+
 static void restore(int sig)
 {
-	int configfs_fd;
-
 	igt_audio_driver_unload(&snd_driver);
 	igt_kmod_unbind("xe", bus_addr);
 
-	/* Drop all custom configfs settings from subtests */
-	configfs_fd = igt_configfs_open("xe");
-	if (configfs_fd >= 0 && !configfs_group_preexisting)
-		igt_fs_remove_dir(configfs_fd, bus_addr);
-	close(configfs_fd);
+	close_configfs_group();
+	if (configfs_fd >= 0) {
+		close(configfs_fd);
+		configfs_fd = -1;
+	}
 
 	/* Bind again a clean driver with no custom settings */
 	igt_kmod_bind("xe", bus_addr);
@@ -378,7 +397,7 @@ static void set_bus_addr(int fd)
 
 int igt_main()
 {
-	int fd, configfs_fd, configfs_device_fd;
+	int fd, configfs_device_fd;
 	bool is_vf_device;
 	bool has_survivability;
 	const char *engine = NULL;
@@ -414,81 +433,67 @@ int igt_main()
 	igt_subtest("survivability-mode") {
 		igt_require(has_survivability);
 		igt_require_f(!is_vf_device, "survivability mode not supported in VF\n");
-		configfs_device_fd = igt_configfs_create_device_group(configfs_fd, bus_addr,
-								      &configfs_group_preexisting);
+		configfs_device_fd = create_configfs_group();
 		test_survivability_mode(configfs_device_fd);
-		igt_configfs_close_device_group(configfs_fd, bus_addr, configfs_device_fd,
-						configfs_group_preexisting);
+		close_configfs_group();
 	}
 
 	igt_describe("Validate engines_allowed with invalid options");
 	igt_subtest("engines-allowed-invalid") {
-		configfs_device_fd = igt_configfs_create_device_group(configfs_fd, bus_addr,
-								      &configfs_group_preexisting);
+		configfs_device_fd = create_configfs_group();
 		test_engines_allowed_invalid(configfs_device_fd);
-		igt_configfs_close_device_group(configfs_fd, bus_addr, configfs_device_fd,
-						configfs_group_preexisting);
+		close_configfs_group();
 	}
 
 	igt_describe("Validate engines_allowed");
 	igt_subtest("engines-allowed") {
-		configfs_device_fd = igt_configfs_create_device_group(configfs_fd, bus_addr,
-								      &configfs_group_preexisting);
+		configfs_device_fd = create_configfs_group();
 		test_engines_allowed(configfs_device_fd);
-		igt_configfs_close_device_group(configfs_fd, bus_addr, configfs_device_fd,
-						configfs_group_preexisting);
+		close_configfs_group();
 	}
 
 	igt_describe("Validate gt_types_allowed");
 	igt_subtest("gt-types-allowed") {
-		configfs_device_fd = igt_configfs_create_device_group(configfs_fd, bus_addr,
-								      &configfs_group_preexisting);
+		configfs_device_fd = create_configfs_group();
 		test_gt_types_allowed(configfs_device_fd);
-		igt_configfs_close_device_group(configfs_fd, bus_addr, configfs_device_fd,
-						configfs_group_preexisting);
+		close_configfs_group();
 	}
 
 	igt_describe("Validate ctx_restore_post_bb with invalid options");
 	igt_subtest("ctx-restore-post-bb-invalid") {
 		igt_skip_on_f(is_vf_device, "MMIO register readback not possible on VF\n");
-		configfs_device_fd = igt_configfs_create_device_group(configfs_fd, bus_addr,
-								      &configfs_group_preexisting);
+		configfs_device_fd = create_configfs_group();
 		test_ctx_restore_invalid(configfs_device_fd, "post");
-		igt_configfs_close_device_group(configfs_fd, bus_addr, configfs_device_fd,
-						configfs_group_preexisting);
+		close_configfs_group();
 	}
 
 	igt_describe("Validate ctx_restore_post_bb");
 	igt_subtest("ctx-restore-post-bb") {
 		igt_skip_on_f(is_vf_device, "MMIO register readback not possible on VF\n");
-		configfs_device_fd = igt_configfs_create_device_group(configfs_fd, bus_addr,
-								      &configfs_group_preexisting);
+		configfs_device_fd = create_configfs_group();
 		test_ctx_restore(configfs_device_fd, "post", engine);
-		igt_configfs_close_device_group(configfs_fd, bus_addr, configfs_device_fd,
-						configfs_group_preexisting);
+		close_configfs_group();
 	}
 
 	igt_describe("Validate ctx_restore_mid_bb with invalid options");
 	igt_subtest("ctx-restore-mid-bb-invalid") {
 		igt_skip_on_f(is_vf_device, "MMIO register readback not possible on VF\n");
-		configfs_device_fd = igt_configfs_create_device_group(configfs_fd, bus_addr,
-								      &configfs_group_preexisting);
+		configfs_device_fd = create_configfs_group();
 		test_ctx_restore_invalid(configfs_device_fd, "mid");
-		igt_configfs_close_device_group(configfs_fd, bus_addr, configfs_device_fd,
-						configfs_group_preexisting);
+		close_configfs_group();
 	}
 
 	igt_describe("Validate ctx_restore_mid_bb");
 	igt_subtest("ctx-restore-mid-bb") {
 		igt_skip_on_f(is_vf_device, "MMIO register readback not possible on VF\n");
-		configfs_device_fd = igt_configfs_create_device_group(configfs_fd, bus_addr,
-								      &configfs_group_preexisting);
+		configfs_device_fd = create_configfs_group();
 		test_ctx_restore(configfs_device_fd, "mid", engine);
-		igt_configfs_close_device_group(configfs_fd, bus_addr, configfs_device_fd,
-						configfs_group_preexisting);
+		close_configfs_group();
 	}
 
 	igt_fixture() {
+		close_configfs_group();
 		close(configfs_fd);
+		configfs_fd = -1;
 	}
 }

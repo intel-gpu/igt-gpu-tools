@@ -92,7 +92,8 @@ int igt_configfs_open(const char *name)
  * igt_configfs_create_device_group: create or reuse a device's configfs group
  * @configfs_fd: configfs directory fd
  * @name: name of the device group
- * @preexisting: set to true when @name already existed
+ * @preexisting: optional, may be NULL. If non-NULL, set to true when @name
+ * already existed, false otherwise
  *
  * Creates the configfs group @name under @configfs_fd. If the group already
  * exists, it is opened and reused instead.
@@ -105,6 +106,9 @@ int igt_configfs_create_device_group(int configfs_fd, const char *name,
 {
 	mode_t mode = S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH;
 	int device_fd;
+
+	if (preexisting)
+		*preexisting = false;
 
 	device_fd = igt_fs_create_dir(configfs_fd, name, mode);
 	if (device_fd == -EEXIST) {
