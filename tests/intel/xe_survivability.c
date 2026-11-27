@@ -40,7 +40,8 @@
 
 static char bus_addr[NAME_MAX];
 static char *snd_driver;
-
+static int configfs_fd = -1;
+static int active_configfs_device_fd = -1;
 static bool configfs_group_preexisting;
 
 static void ignore_wedged_in_dmesg(void)
@@ -157,17 +158,28 @@ static int find_i2c_adapter(struct pci_device *pci_xe)
 	return i2c_adapter;
 }
 
+static void close_configfs_group(void)
+{
+	if (active_configfs_device_fd < 0)
+		return;
+
+	igt_configfs_close_device_group(configfs_fd, bus_addr, active_configfs_device_fd,
+					configfs_group_preexisting);
+	active_configfs_device_fd = -1;
+	configfs_group_preexisting = false;
+}
+
 static void restore(int sig)
 {
-	int configfs_fd;
 
 	igt_audio_driver_unload(&snd_driver);
 	igt_kmod_unbind("xe", bus_addr);
 
-	configfs_fd = igt_configfs_open("xe");
-	if (configfs_fd >= 0 && !configfs_group_preexisting)
-		igt_fs_remove_dir(configfs_fd, bus_addr);
-	close(configfs_fd);
+	close_configfs_group();
+	if (configfs_fd >= 0) {
+		close(configfs_fd);
+		configfs_fd = -1;
+	}
 
 	igt_kmod_bind("xe", bus_addr);
 
@@ -215,7 +227,7 @@ static void test_spinner_after_recovery(int fd)
 
 int igt_main()
 {
-	int fd, configfs_fd, configfs_device_fd;
+	int fd;
 	struct pci_device *pci_xe;
 	bool vf_device;
 
@@ -228,14 +240,15 @@ int igt_main()
 		igt_device_get_pci_slot_name(fd, bus_addr);
 		configfs_fd = igt_configfs_open("xe");
 		igt_require(configfs_fd != -1);
-		configfs_device_fd = igt_configfs_create_device_group(configfs_fd, bus_addr,
-								      &configfs_group_preexisting);
+		active_configfs_device_fd =
+			igt_configfs_create_device_group(configfs_fd, bus_addr,
+							 &configfs_group_preexisting);
 		igt_install_exit_handler(restore);
 	}
 
 	igt_describe("Validate i2c adapter functionality in survivability mode");
 	igt_subtest("i2c-functionality") {
-		test_i2c_functionality(configfs_device_fd, pci_xe);
+		test_i2c_functionality(active_configfs_device_fd, pci_xe);
 		drm_close_driver(fd);
 		fd = drm_open_driver(DRIVER_XE);
 	}
@@ -266,9 +279,9 @@ int igt_main()
 	}
 
 	igt_fixture() {
-		igt_configfs_close_device_group(configfs_fd, bus_addr, configfs_device_fd,
-						configfs_group_preexisting);
+		close_configfs_group();
 		close(configfs_fd);
+		configfs_fd = -1;
 		drm_close_driver(fd);
 	}
 }
