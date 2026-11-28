@@ -217,7 +217,7 @@ amd_gem_create_fuzzing(int fd)
  *
  * - case_name: test case label shown in assertion logs.
  * - offset: byte offset of target field in the ioctl argument struct/union.
- * - width: field width in bytes (currently 2/4/8).
+ * - width: field width in bytes (currently 1/2/4/8).
  * - value: invalid value to inject into that field.
  */
 struct amd_ioctl_field_case {
@@ -231,7 +231,7 @@ struct amd_ioctl_field_case {
  * Helper for field-level negative ioctl tests.
  *
  * It writes one invalid test value into a selected input field
- * (uint16_t/uint32_t/uint64_t) at the given offset inside the ioctl
+ * (uint8_t/uint16_t/uint32_t/uint64_t) at the given offset inside the ioctl
  * argument buffer. The caller prepares a mostly-valid baseline struct,
  * then mutates exactly one field per case before invoking the ioctl.
  *
@@ -241,6 +241,13 @@ struct amd_ioctl_field_case {
 static void
 write_field_value(uint8_t *buf, const struct amd_ioctl_field_case *field)
 {
+	if (field->width == sizeof(uint8_t)) {
+		uint8_t value = (uint8_t)field->value;
+
+		memcpy(buf + field->offset, &value, sizeof(value));
+		return;
+	}
+
 	if (field->width == sizeof(uint16_t)) {
 		uint16_t value = (uint16_t)field->value;
 
