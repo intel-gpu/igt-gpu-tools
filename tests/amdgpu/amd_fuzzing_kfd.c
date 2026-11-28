@@ -28,7 +28,7 @@ struct kfd_ioctl_test {
 	unsigned long request;
 	const char *name;
 	size_t arg_size;
-	int skip;  /* 1 = deprecated/dangerous, 0 = test */
+	int skip;  /* 0 = test, 1 = deprecated/dangerous, 2 = permissive/read-only */
 };
 
 #define KFD_IOCTL_NOARG(num, name, skip_flag) \
@@ -188,7 +188,7 @@ static void test_kfd_ioctl(int fd, const struct kfd_ioctl_test *test)
 	int fail_count = 0;
 	enum fuzz_pattern pattern;
 
-	if (test->skip) {
+	if (test->skip == 1) {
 		igt_info("Skipping deprecated/dangerous IOCTL: %s\n", test->name);
 		return;
 	}
