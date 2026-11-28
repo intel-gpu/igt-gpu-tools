@@ -51,20 +51,48 @@ amd_test_try_create_userq(int fd, amdgpu_device_handle amdgpu_dev, uint32_t ip_t
 		 struct drm_amdgpu_gem_list_handles)
 
 struct drm_amdgpu_gem_list_handles_entry {
-	__u64	size;
-	__u64	alloc_flags;
-	__u32	preferred_domains;
 	__u32	gem_handle;
-	__u32	alignment;
 	__u32	flags;
+	__u64	size;
+	__u64	preferred_domains;
+	__u64	alloc_flags;
+	__u64	alignment;
 };
 
 struct drm_amdgpu_gem_list_handles {
-	__u32	num_entries;
-	__u32	_pad;
 	__u64	entries;
+	__u32	num_entries;
+	__u32	padding;
 };
 #endif /* DRM_AMDGPU_GEM_LIST_HANDLES */
+
+/* PROFILER ioctl — not yet present in IGT's vendored amdgpu_drm.h (checked
+ * directly: absent), unlike GEM_LIST_HANDLES/PROC_OPTIONS/UALINK_HANDLE
+ * above. Layout verified against the kernel's real
+ * struct drm_amdgpu_profiler_args in amdgpu_drm.h.
+ */
+#ifndef DRM_AMDGPU_PROFILER
+#define DRM_AMDGPU_PROFILER	0x1C
+#define DRM_IOCTL_AMDGPU_PROFILER \
+	DRM_IOWR(DRM_COMMAND_BASE + DRM_AMDGPU_PROFILER, \
+		 struct drm_amdgpu_profiler_args)
+
+enum amdgpu_profiler_ops {
+	AMDGPU_PROFILER_OP_VERSION = 1,
+	AMDGPU_PROFILER_OP_RESERVE = 2,
+	AMDGPU_PROFILER_OP_PMC = 3,
+};
+
+struct drm_amdgpu_profiler_args {
+	__u8 op;
+	__u8 pad[3];
+	union {
+		__u8 reserve;
+		__u8 perfcount_enable;
+		__u32 version;
+	};
+};
+#endif /* DRM_AMDGPU_PROFILER */
 
 const struct amd_ip_type {
 	const char *name;
@@ -330,6 +358,118 @@ amd_kgd_multi_ioctl_field_fuzzing(int fd, amdgpu_device_handle amdgpu_dev)
 	if (drmIoctl(fd, DRM_IOCTL_AMDGPU_GEM_CREATE, &valid_bo) == 0) {
 		have_valid_bo = true;
 		valid_bo_handle = valid_bo.out.handle;
+	}
+
+	/* GEM_LIST_HANDLES reports this process' own BO handles. have_valid_bo
+	 * guarantees at least one entry (valid_bo, just created above), so the
+	 * sizing query below is never legitimately zero here -- verified
+	 * against amdgpu_gem_list_handles_ioctl(), which only returns
+	 * num_entries=0 when the process has no BOs at all.
+	 */
+	if (have_valid_bo) {
+		struct drm_amdgpu_gem_list_handles list = {};
+		struct drm_amdgpu_gem_list_handles_entry *entries;
+		uint32_t required_entries;
+		int ret;
+
+		ret = drmIoctl(fd, DRM_IOCTL_AMDGPU_GEM_LIST_HANDLES, &list);
+		igt_assert_f(ret == 0 && list.num_entries > 0,
+			     "GEM_LIST_HANDLES sizing query failed: ret=%d errno=%d\n",
+			     ret, errno);
+		required_entries = list.num_entries;
+		entries = calloc(required_entries, sizeof(*entries));
+		igt_assert_f(entries, "GEM_LIST_HANDLES entries allocation failed\n");
+
+		list.entries = (uintptr_t)entries;
+		list.num_entries = required_entries;
+		ret = drmIoctl(fd, DRM_IOCTL_AMDGPU_GEM_LIST_HANDLES, &list);
+		igt_assert_f(ret == 0,
+			     "GEM_LIST_HANDLES valid output buffer failed: errno=%d\n",
+			     errno);
+
+		list.entries = 1;
+		errno = 0;
+		ret = drmIoctl(fd, DRM_IOCTL_AMDGPU_GEM_LIST_HANDLES, &list);
+		igt_assert_f(ret != 0 && errno == EFAULT,
+			     "GEM_LIST_HANDLES accepted invalid output pointer: ret=%d errno=%d\n",
+			     ret, errno);
+		free(entries);
+	}
+
+	/* PROC_OPTIONS dispatches on op before touching any per-op state;
+	 * verified against amdgpu_proc_options_ioctl(), which returns -EINVAL
+	 * for any op other than AMDGPU_PROC_OPTIONS_OP_KFD_SIGBUS_DELAY (the
+	 * only op defined so far) unconditionally, with no capability/hardware
+	 * preconditions.
+	 */
+	{
+		struct drm_amdgpu_proc_options base = {
+			.op = AMDGPU_PROC_OPTIONS_OP_KFD_SIGBUS_DELAY,
+			.kfd_sigbus_delay.value = 0,
+		};
+		static const struct amd_ioctl_field_case cases[] = {
+			{ "proc_options.op.invalid", offsetof(struct drm_amdgpu_proc_options, op), sizeof(uint32_t), UINT32_MAX },
+		};
+
+		run_drm_ioctl_field_cases(fd, "DRM_IOCTL_AMDGPU_PROC_OPTIONS",
+					  DRM_IOCTL_AMDGPU_PROC_OPTIONS,
+					  &base, sizeof(base),
+					  cases, ARRAY_SIZE(cases));
+	}
+
+	/* UALINK_HANDLE requires active UALink hardware before it even looks
+	 * at op: amdgpu_gem_ualink_handle_ioctl() returns -EOPNOTSUPP up front
+	 * when adev->ualink.info is absent (true for essentially every ASIC
+	 * except UALink-capable accelerators), and only reaches the op switch
+	 * (-EINVAL for anything but EXPORT/IMPORT) when UALink is active.
+	 * ENOTTY covers kernels old enough not to register this ioctl at all.
+	 */
+	{
+		union drm_amdgpu_ualink_handle arg = {};
+		int ret;
+
+		arg.in.op = UINT32_MAX;
+		errno = 0;
+		ret = drmIoctl(fd, DRM_IOCTL_AMDGPU_UALINK_HANDLE, &arg);
+		igt_assert_f(ret != 0 &&
+			     (errno == EINVAL || errno == EOPNOTSUPP || errno == ENOTTY),
+			     "UALINK_HANDLE invalid op returned ret=%d errno=%d\n",
+			     ret, errno);
+	}
+
+	/* PROFILER: two cases hold unconditionally, verified against
+	 * amdgpu_profiler_ioctl() directly -- an unknown top-level op always
+	 * falls to its switch's "default: return -EINVAL", and
+	 * AMDGPU_PROFILER_OP_PMC rejects perfcount_enable > 1 with -EINVAL
+	 * before any capability or hardware check runs. AMDGPU_PROFILER_OP_RESERVE
+	 * is not fuzzed here: an invalid `reserve` value only reaches its own
+	 * -EINVAL default case after passing perfmon_capable()/userq_enabled()
+	 * checks that depend on privileges and kernel config, so there is no
+	 * single expected errno to assert without guessing.
+	 */
+	{
+		struct drm_amdgpu_profiler_args base = {
+			.op = AMDGPU_PROFILER_OP_VERSION,
+		};
+		static const struct amd_ioctl_field_case cases[] = {
+			{ "profiler.op.invalid", offsetof(struct drm_amdgpu_profiler_args, op), sizeof(uint8_t), UINT8_MAX },
+		};
+		struct drm_amdgpu_profiler_args pmc_base = {
+			.op = AMDGPU_PROFILER_OP_PMC,
+			.perfcount_enable = 0,
+		};
+		static const struct amd_ioctl_field_case pmc_cases[] = {
+			{ "profiler.pmc.perfcount_enable.invalid", offsetof(struct drm_amdgpu_profiler_args, perfcount_enable), sizeof(uint8_t), 2 },
+		};
+
+		run_drm_ioctl_field_cases(fd, "DRM_IOCTL_AMDGPU_PROFILER",
+					  DRM_IOCTL_AMDGPU_PROFILER,
+					  &base, sizeof(base),
+					  cases, ARRAY_SIZE(cases));
+		run_drm_ioctl_field_cases(fd, "DRM_IOCTL_AMDGPU_PROFILER",
+					  DRM_IOCTL_AMDGPU_PROFILER,
+					  &pmc_base, sizeof(pmc_base),
+					  pmc_cases, ARRAY_SIZE(pmc_cases));
 	}
 
 	{
