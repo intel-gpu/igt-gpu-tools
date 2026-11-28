@@ -1692,6 +1692,13 @@ amd_boundary_fuzzing(int fd)
 			AMDGPU_INFO_VBIOS,
 			AMDGPU_INFO_SENSOR,
 			AMDGPU_INFO_VIDEO_CAPS,
+			AMDGPU_INFO_VCE_CLOCK_TABLE,
+			AMDGPU_INFO_NUM_HANDLES,
+			AMDGPU_INFO_NUM_VRAM_CPU_PAGE_FAULTS,
+			AMDGPU_INFO_VRAM_LOST_COUNTER,
+			AMDGPU_INFO_MAX_IBS,
+			AMDGPU_INFO_GPUVM_FAULT,
+			AMDGPU_INFO_UQ_FW_AREAS,
 			0,              /* invalid: zero */
 			0xDEAD,         /* invalid: garbage */
 			UINT32_MAX,     /* invalid: max */
