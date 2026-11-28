@@ -979,11 +979,20 @@ amd_kgd_multi_ioctl_field_fuzzing(int fd, amdgpu_device_handle amdgpu_dev)
 	}
 
 	/*
-	 * USERQ_WAIT: zero-count + non-NULL pointer mismatch must return EINVAL.
+	 * USERQ_WAIT: zero count + non-NULL pointer must succeed harmlessly.
 	 *
-	 * The driver validates all pointer/count pairs in
-	 * amdgpu_userq_wait_ioctl() and must return -EINVAL for each
-	 * case where a non-NULL pointer is supplied alongside a zero count.
+	 * This used to assert the opposite (-EINVAL expected) on the theory
+	 * that the driver validates every pointer/count pair, but that was
+	 * never actually true: amdgpu_userq_wait_ioctl() passes each count
+	 * straight into memdup_array_user()/drm_gem_objects_lookup(), and
+	 * both have an explicit "if (!count) return 0 / ZERO_SIZE_PTR" fast
+	 * path that never dereferences the accompanying pointer. A zero
+	 * count makes the pointer value irrelevant by construction, so the
+	 * garbage pointer here is never touched and the ioctl legitimately
+	 * succeeds. Verified directly against drm_gem_objects_lookup() in
+	 * drm_gem.c and the num_fences==0 handling documented in
+	 * amdgpu_userq_wait_ioctl() itself. Keep the assertion (now ret==0)
+	 * as a regression check on that fast path, not a crash check.
 	 */
 	{
 		struct drm_amdgpu_userq_wait arg;
@@ -996,58 +1005,64 @@ amd_kgd_multi_ioctl_field_fuzzing(int fd, amdgpu_device_handle amdgpu_dev)
 		arg.syncobj_handles = 0x1;
 		errno = 0;
 		ret = drmIoctl(fd, DRM_IOCTL_AMDGPU_USERQ_WAIT, &arg);
-		igt_assert_f(ret != 0,
-			     "%s unexpectedly succeeded for %s (arg=%p)\n",
-			     "DRM_IOCTL_AMDGPU_USERQ_WAIT", "userq_wait.syncobj_handles.zero_count_nonnull", &arg);
+		igt_assert_f(ret == 0,
+			     "%s unexpectedly failed for %s: ret=%d errno=%d\n",
+			     "DRM_IOCTL_AMDGPU_USERQ_WAIT",
+			     "userq_wait.syncobj_handles.zero_count_nonnull", ret, errno);
 
 		/* syncobj_timeline_handles: non-NULL + zero timeline count */
 		memset(&arg, 0, sizeof(arg));
 		arg.syncobj_timeline_handles = 0x1;
 		errno = 0;
 		ret = drmIoctl(fd, DRM_IOCTL_AMDGPU_USERQ_WAIT, &arg);
-		igt_assert_f(ret != 0,
-			     "%s unexpectedly succeeded for %s (arg=%p)\n",
-			     "DRM_IOCTL_AMDGPU_USERQ_WAIT", "userq_wait.timeline_handles.zero_count_nonnull", &arg);
+		igt_assert_f(ret == 0,
+			     "%s unexpectedly failed for %s: ret=%d errno=%d\n",
+			     "DRM_IOCTL_AMDGPU_USERQ_WAIT",
+			     "userq_wait.timeline_handles.zero_count_nonnull", ret, errno);
 
 		/* syncobj_timeline_points: non-NULL + zero timeline count */
 		memset(&arg, 0, sizeof(arg));
 		arg.syncobj_timeline_points = 0x1;
 		errno = 0;
 		ret = drmIoctl(fd, DRM_IOCTL_AMDGPU_USERQ_WAIT, &arg);
-		igt_assert_f(ret != 0,
-			     "%s unexpectedly succeeded for %s (arg=%p)\n",
-			     "DRM_IOCTL_AMDGPU_USERQ_WAIT", "userq_wait.timeline_points.zero_count_nonnull", &arg);
+		igt_assert_f(ret == 0,
+			     "%s unexpectedly failed for %s: ret=%d errno=%d\n",
+			     "DRM_IOCTL_AMDGPU_USERQ_WAIT",
+			     "userq_wait.timeline_points.zero_count_nonnull", ret, errno);
 
 		/* bo_read_handles: non-NULL + zero count */
 		memset(&arg, 0, sizeof(arg));
 		arg.bo_read_handles = 0x1;
 		errno = 0;
 		ret = drmIoctl(fd, DRM_IOCTL_AMDGPU_USERQ_WAIT, &arg);
-		igt_assert_f(ret != 0,
-			     "%s unexpectedly succeeded for %s (arg=%p)\n",
-			     "DRM_IOCTL_AMDGPU_USERQ_WAIT", "userq_wait.bo_read_handles.zero_count_nonnull", &arg);
+		igt_assert_f(ret == 0,
+			     "%s unexpectedly failed for %s: ret=%d errno=%d\n",
+			     "DRM_IOCTL_AMDGPU_USERQ_WAIT",
+			     "userq_wait.bo_read_handles.zero_count_nonnull", ret, errno);
 
 		/* bo_write_handles: non-NULL + zero count */
 		memset(&arg, 0, sizeof(arg));
 		arg.bo_write_handles = 0x1;
 		errno = 0;
 		ret = drmIoctl(fd, DRM_IOCTL_AMDGPU_USERQ_WAIT, &arg);
-		igt_assert_f(ret != 0,
-			     "%s unexpectedly succeeded for %s (arg=%p)\n",
-			     "DRM_IOCTL_AMDGPU_USERQ_WAIT", "userq_wait.bo_write_handles.zero_count_nonnull", &arg);
+		igt_assert_f(ret == 0,
+			     "%s unexpectedly failed for %s: ret=%d errno=%d\n",
+			     "DRM_IOCTL_AMDGPU_USERQ_WAIT",
+			     "userq_wait.bo_write_handles.zero_count_nonnull", ret, errno);
 
 		/* out_fences: non-NULL + zero fence count */
 		memset(&arg, 0, sizeof(arg));
 		arg.out_fences = 0x1;
 		errno = 0;
 		ret = drmIoctl(fd, DRM_IOCTL_AMDGPU_USERQ_WAIT, &arg);
-		igt_assert_f(ret != 0,
-			     "%s unexpectedly succeeded for %s (arg=%p)\n",
-			     "DRM_IOCTL_AMDGPU_USERQ_WAIT", "userq_wait.out_fences.zero_count_nonnull", &arg);
+		igt_assert_f(ret == 0,
+			     "%s unexpectedly failed for %s: ret=%d errno=%d\n",
+			     "DRM_IOCTL_AMDGPU_USERQ_WAIT",
+			     "userq_wait.out_fences.zero_count_nonnull", ret, errno);
 
 		/* non-zero count + NULL user pointer must fail in copy-from-user path */
 		memset(&arg, 0, sizeof(arg));
-		//arg.num_syncobj_handles = 1;
+		arg.num_syncobj_handles = 1;
 		errno = 0;
 		ret = drmIoctl(fd, DRM_IOCTL_AMDGPU_USERQ_WAIT, &arg);
 		igt_assert_f(ret != 0,
@@ -1089,7 +1104,7 @@ amd_kgd_multi_ioctl_field_fuzzing(int fd, amdgpu_device_handle amdgpu_dev)
 
 		/* wait queue lookup path: invalid waitq_id when out_fences requested */
 		memset(&arg, 0, sizeof(arg));
-		//arg.waitq_id = UINT32_MAX;
+		arg.waitq_id = UINT32_MAX;
 		arg.num_fences = 1;
 		arg.out_fences = (uintptr_t)&out_fences[0];
 		errno = 0;
