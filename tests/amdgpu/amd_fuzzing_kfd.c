@@ -23,7 +23,16 @@
 #ifdef HAVE_KFD_IOCTL_H
 
 
-/* KFD IOCTLs to test */
+/*
+ * KFD IOCTLs to test. For every argument-taking request below, the whole
+ * struct is filled with six fixed patterns (zero, all-ones, DEADBEEF,
+ * high-bit, alternating) by test_kfd_ioctl() -- this is pattern fuzz
+ * (broad malformed-input testing), not semantic per-field fuzzing with a
+ * valid baseline and individually mutated fields. Requests with no valid
+ * lifecycle baseline established elsewhere in this file (queues, events,
+ * GPU memory allocations, DMA-BUFs, SVM ranges, etc.) only get this
+ * pattern-fuzz coverage, never a targeted semantic case.
+ */
 struct kfd_ioctl_test {
 	unsigned long request;
 	const char *name;

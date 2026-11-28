@@ -3,6 +3,40 @@
  * Copyright 2024 Advanced Micro Devices, Inc.
  */
 
+/*
+ * SDL fuzz coverage summary for the KGD ioctls exercised in this file
+ * (reviewed against the kernel's amdgpu_drm.h; see individual subtests for
+ * the four ioctls with their own detailed rationale comments below:
+ * GEM_LIST_HANDLES, PROC_OPTIONS, UALINK_HANDLE, PROFILER, plus the
+ * AMDGPU_INFO query sweep):
+ *
+ * - GEM_CREATE: covered -- valid baseline plus invalid fields and boundary
+ *   sizes/domains/alignments.
+ * - GEM_MMAP, GEM_METADATA, GEM_WAIT_IDLE, GEM_OP, WAIT_FENCES, VM,
+ *   FENCE_TO_HANDLE, SCHED: covered with a partial field set each (not every
+ *   field of these ioctls is mutated).
+ * - CTX: covered, partial; the invalid-priority case is intentionally
+ *   disabled because the kernel normalizes out-of-range priorities instead
+ *   of rejecting them.
+ * - BO_LIST: covered with targeted structural cases (size/count,
+ *   create/destroy forms), not a general field sweep.
+ * - CS: covered with baseline arguments, but execution/resource state limits
+ *   how malformed the submitted command stream can be.
+ * - WAIT_CS: partial -- targeted very-large-timeout and IP-type cases kept
+ *   for known crash history, not a general field-fuzz table.
+ * - GEM_VA: covered, partial; broader coverage needs a stateful valid
+ *   context/BO setup.
+ * - GEM_USERPTR: targeted invalid-address and huge-size regression cases
+ *   only; no generic field-case table exists for it.
+ * - USERQ (CREATE/FREE): covered conditionally on AMDGPU_USERQ_ENABLED;
+ *   should report skip rather than silently compiling out when unavailable.
+ * - USERQ_SIGNAL, USERQ_WAIT: strong targeted pointer/count/boundary
+ *   coverage (see the USERQ_WAIT zero-count fix note on
+ *   amd_kgd_multi_ioctl_field_fuzzing for two pre-existing bugs found here).
+ * - GEM_CLOSE: targeted lifecycle coverage (double-close, use-after-close),
+ *   not general malformed-argument fuzzing.
+ */
+
 #include "lib/amdgpu/amd_memory.h"
 #include "lib/amdgpu/amd_gfx.h"
 #include "lib/amdgpu/amd_ip_blocks.h"
@@ -400,7 +434,9 @@ amd_kgd_multi_ioctl_field_fuzzing(int fd, amdgpu_device_handle amdgpu_dev)
 	 * verified against amdgpu_proc_options_ioctl(), which returns -EINVAL
 	 * for any op other than AMDGPU_PROC_OPTIONS_OP_KFD_SIGBUS_DELAY (the
 	 * only op defined so far) unconditionally, with no capability/hardware
-	 * preconditions.
+	 * preconditions. Option-value boundary cases (e.g. the kfd_sigbus_delay
+	 * disable sentinel 0xFFFFFFFF) are deliberately not fuzzed here: their
+	 * validity isn't fully understood yet.
 	 */
 	{
 		struct drm_amdgpu_proc_options base = {
@@ -423,6 +459,8 @@ amd_kgd_multi_ioctl_field_fuzzing(int fd, amdgpu_device_handle amdgpu_dev)
 	 * except UALink-capable accelerators), and only reaches the op switch
 	 * (-EINVAL for anything but EXPORT/IMPORT) when UALink is active.
 	 * ENOTTY covers kernels old enough not to register this ioctl at all.
+	 * Import/export payloads are not fuzzed here: they require active
+	 * UALink hardware, which this test does not assume.
 	 */
 	{
 		union drm_amdgpu_ualink_handle arg = {};
@@ -1670,6 +1708,13 @@ amd_boundary_fuzzing(int fd)
 	 * AMDGPU_INFO exhaustive query fuzzing: iterate through all known
 	 * query IDs and some invalid ones.  Each must either succeed or
 	 * fail gracefully -- never crash.
+	 *
+	 * This sweep used to not actually be exhaustive: an audit against every
+	 * AMDGPU_INFO_* ID in the kernel's amdgpu_drm.h found 7 of 27
+	 * non-RAS/non-codec IDs missing entirely (VCE_CLOCK_TABLE, NUM_HANDLES,
+	 * NUM_VRAM_CPU_PAGE_FAULTS, VRAM_LOST_COUNTER, MAX_IBS, GPUVM_FAULT,
+	 * UQ_FW_AREAS -- none deprecated). Runtime-verified once added: all 7
+	 * return cleanly (one EINVAL, the rest 0), no crash.
 	 */
 	{
 		static const uint32_t queries[] = {
@@ -2849,6 +2894,14 @@ amd_userq_run_write_negative_destroy_race(int fd, amdgpu_device_handle dev,
 	amd_test_userq_cleanup(fd, dev, &userq);
 }
 
+/*
+ * Known, unfixed issue: creating a real GFX user queue on a unified-interface
+ * kernel/GFX1200 ASIC hits an igt_assert_eq(r, 0) failure (actual -EINVAL) in
+ * user_queue_create() (lib/amdgpu/amd_ip_blocks.c). This is real user-queue
+ * hardware setup -- the same category of risk as the hardware-backed lifecycle
+ * coverage still missing from tests/amdgpu/amd_unified_fuzzing.c's
+ * USERQ_MODIFY subtest. Needs its own dedicated investigation; not fixed here.
+ */
 static void
 amd_userq_concurrent_fuzzing(int fd, amdgpu_device_handle dev,
 				    const bool userq_arr_cap[AMD_IP_MAX])

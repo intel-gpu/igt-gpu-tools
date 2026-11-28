@@ -4,7 +4,14 @@
  *
  * AMDGPU DebugFS Fuzzing Test
  *
- * Fuzz tests for AMDGPU debugfs interfaces (userspace -> kernel via debugfs)
+ * Fuzz tests for AMDGPU debugfs interfaces (userspace -> kernel via debugfs):
+ * amdgpu_dm_dcc_en, amdgpu_dm_disable_hpd, amdgpu_dm_dmcub_trace_event_en,
+ * amdgpu_dm_dmub_trace_mask, amdgpu_dm_dp_ignore_cable_id,
+ * amdgpu_dm_force_timing_sync, amdgpu_dm_visual_confirm,
+ * amdgpu_compute_sched_mask, amdgpu_sdma_sched_mask, amdgpu_smu_debug.
+ * Fixed generic/read-only/mask value cases against writable files; requires
+ * root and restores original values. This is debugfs coverage, not ioctl
+ * coverage -- see amd_fuzzing.c/amd_fuzzing_kfd.c for that.
  */
 
 #include <errno.h>
