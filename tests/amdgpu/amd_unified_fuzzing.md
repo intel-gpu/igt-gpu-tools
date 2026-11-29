@@ -17,10 +17,14 @@ numbers were unchanged, so no unified KFD fuzzer was added either.
 `amd_unified_fuzzing.c` is registered in `tests/amdgpu/meson.build`. The
 source defines unified-only numbers and payloads locally when the IGT
 vendored AMDGPU UAPI header does not yet contain them (`CLOCK_COUNTERS`,
-`CWSR`, `GEM_OP_OPEN_GLOBAL`, `USERQ_OP_MODIFY`, and the `VM_OP_SET/CLEAR_L2_TRAP`
-growth of `drm_amdgpu_vm_in`).
+`CWSR`, `GEM_OP_OPEN_GLOBAL`, `USERQ_OP_MODIFY`, the `VM_OP_SET/CLEAR_L2_TRAP`
+growth of `drm_amdgpu_vm_in`, and the trailing LDS/scratch fields of
+`drm_amdgpu_info_device`). `USERQ_SIGNAL` does not need a local redefinition:
+`struct drm_amdgpu_userq_signal` was checked against the unified kernel's
+UAPI header directly and is byte-for-byte identical, `syncobj_points`
+included.
 
-The five subtests currently cover:
+The seven subtests currently cover:
 
 - `clock-counters-fuzzing`: full-size and short output buffers, plus an
   invalid output pointer for `AMDGPU_INFO_CLOCK_COUNTERS`.
@@ -28,6 +32,11 @@ The five subtests currently cover:
   pointer for `AMDGPU_INFO_CWSR`; skips when CWSR is unsupported.
 - `userq-modify-fuzzing`: unknown flags and a nonexistent queue for
   `AMDGPU_USERQ_OP_MODIFY`.
+- `userq-signal-fuzzing`: invalid `queue_id` (expects `ENOENT` — confirmed
+  against `amdgpu_userq_signal_ioctl()`'s `amdgpu_userq_get()` failure path,
+  not `EINVAL`), an invalid `syncobj_handles` pointer, and oversized
+  `num_bo_read_handles`/`num_bo_write_handles` (expects `EINVAL` from the
+  `AMDGPU_USERQ_MAX_HANDLES` bound check) for `DRM_IOCTL_AMDGPU_USERQ_SIGNAL`.
 - `gem-open-global-fuzzing`: invalid global ID, handle-only open, create-info
   output, and invalid output pointer for `AMDGPU_GEM_OP_OPEN_GLOBAL`; skips if
   the MMIO-remap global BO is unavailable.
@@ -49,6 +58,9 @@ The five subtests currently cover:
 
   This subtest is negative-only: a valid mapped TBA/TMA setup needs a real
   GPUVM mapping and is left as follow-up.
+- `dev-info-aperture-fuzzing`: full-size and short buffers, an invalid output
+  pointer, and a `base <= limit` sanity check on the new LDS/scratch aperture
+  fields for `AMDGPU_INFO_DEV_INFO`.
 
 The fixture probes `AMDGPU_INFO_CLOCK_COUNTERS` before running any subtest,
 so a kernel without the unified interface (including staging) fails
@@ -57,23 +69,32 @@ unified-only request.
 
 ## Required Follow-Up
 
-1. Add the unified-interface `USERQ_SIGNAL` case.
-2. Extend `USERQ MODIFY` with a valid create/modify/free lifecycle using
+1. Extend `USERQ MODIFY` with a valid create/modify/free lifecycle using
    hardware-backed queue setup. Add AQL and extended MQD-field boundary cases
    where the hardware supports them. Current coverage is still negative-only;
    nothing in the tree (checked `lib/amdgpu` and every other test) creates a
    real user queue to build on, so this needs GFX11 MQD/ring BO setup written
    from scratch against a kernel this new — deliberately left out of this
    pass as the highest-risk item (wrong MQD contents can hang the GPU).
-3. `vm-l2trap-fuzzing` covers unmapped/empty TBA-TMA for `SET_L2_TRAP` and
+2. `vm-l2trap-fuzzing` covers unmapped/empty TBA-TMA for `SET_L2_TRAP` and
    non-zero fields for `CLEAR_L2_TRAP`; a valid mapped TBA/TMA lifecycle case
    is still open.
-4. Consider explicit `AMDGPU_INFO_DEV_INFO` checks for the new LDS/scratch
-   aperture fields.
-5. Run the subtests with the unified kernel and a supported AMD GPU.
-6. Keep the locally defined ioctl numbers and structures synchronized with
+3. Keep the locally defined ioctl numbers and structures synchronized with
    the unified kernel UAPI. Prefer replacing them with shared UAPI definitions
    once IGT's vendored header is updated through the appropriate process.
+
+## Validation So Far
+
+- `ninja -C build tests/amdgpu/amd_unified_fuzzing`: passed.
+- `build/tests/amdgpu/amd_unified_fuzzing --list-subtests`: lists all seven
+  subtests without issuing GPU ioctls.
+- `sudo gdb -batch -ex run -ex "bt full" -args build/tests/amdgpu/amd_unified_fuzzing`
+  on a unified-interface kernel (build `#108`, built 2026-11-27 17:18): all 7
+  subtests report `SUCCESS`, no crash.
+- Standalone re-run (no gdb) immediately after: same result, consistent; no
+  concerning dmesg output.
+- Staging-kernel build compatibility and runtime SKIP behavior: see "Run"
+  below — tracked separately once verified there.
 
 ## Run
 
@@ -86,4 +107,8 @@ build/tests/amdgpu/amd_unified_fuzzing --list-subtests
 ```
 
 Only run the unified ioctl test against a unified-interface kernel. Do not
-bypass its capability probe when running on a staging kernel.
+bypass its capability probe when running on a staging kernel. Before trusting
+a run, confirm the target machine is actually booted into the kernel you
+expect (`uname -r` alone isn't enough if a rebuild reused the same version
+string — check `cat /proc/version` for the build timestamp against the
+source tree's last build time).

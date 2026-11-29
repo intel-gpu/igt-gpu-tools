@@ -59,6 +59,19 @@ union amd_unified_vm {
 #define AMD_UNIFIED_IOCTL_VM \
 	DRM_IOWR(DRM_COMMAND_BASE + DRM_AMDGPU_VM, union amd_unified_vm)
 
+/* AMDGPU_INFO_DEV_INFO is an existing query; the unified kernel appends four
+ * new fields (LDS/scratch aperture) after drm_amdgpu_info_device's last
+ * vendored field (userq_ip_mask). Append them locally to reach past where
+ * the vendored header ends.
+ */
+struct amd_unified_info_device_tail {
+	struct drm_amdgpu_info_device base;
+	uint64_t lds_base;
+	uint64_t lds_limit;
+	uint64_t scratch_base;
+	uint64_t scratch_limit;
+};
+
 struct amd_unified_clock_counters {
 	uint64_t gpu_clock_counter;
 	uint64_t cpu_clock_counter;
@@ -154,6 +167,45 @@ fuzz_cwsr_info(int fd)
 		     "invalid CWSR output pointer: ret=%d errno=%d\n", ret, errno);
 }
 
+/* DEV_INFO is an existing query that the unified kernel extends with
+ * trailing LDS/scratch aperture fields - an operation-level extension to an
+ * existing ioctl, not a new one. It still runs behind the fixture's
+ * unified_interface_present() check along with every other subtest here, so
+ * it stays a no-op on staging like the rest of this file.
+ */
+static void
+fuzz_dev_info_aperture(int fd)
+{
+	struct amd_unified_info_device_tail dev = {};
+	int ret;
+
+	ret = query_info(fd, AMDGPU_INFO_DEV_INFO, &dev, sizeof(dev));
+	igt_assert_f(ret == 0, "DEV_INFO query failed: errno=%d\n", errno);
+
+	if (!dev.lds_base && !dev.lds_limit &&
+	    !dev.scratch_base && !dev.scratch_limit) {
+		igt_skip("LDS/scratch aperture fields are unpopulated on this ASIC\n");
+		return;
+	}
+
+	igt_assert_f(dev.lds_base <= dev.lds_limit,
+		     "LDS aperture inverted: base=0x%llx limit=0x%llx\n",
+		     (unsigned long long)dev.lds_base,
+		     (unsigned long long)dev.lds_limit);
+	igt_assert_f(dev.scratch_base <= dev.scratch_limit,
+		     "scratch aperture inverted: base=0x%llx limit=0x%llx\n",
+		     (unsigned long long)dev.scratch_base,
+		     (unsigned long long)dev.scratch_limit);
+
+	ret = query_info(fd, AMDGPU_INFO_DEV_INFO, &dev, 1);
+	igt_assert_f(ret == 0, "short DEV_INFO query failed: errno=%d\n", errno);
+
+	errno = 0;
+	ret = query_info(fd, AMDGPU_INFO_DEV_INFO, (void *)(uintptr_t)1, sizeof(dev));
+	igt_assert_f(ret == -1 && errno == EFAULT,
+		     "invalid DEV_INFO output pointer: ret=%d errno=%d\n", ret, errno);
+}
+
 /* MODIFY is new on the existing USERQ ioctl. These malformed cases reach flag
  * validation and queue lookup; valid lifecycle setup remains hardware-dependent.
  */
@@ -186,6 +238,49 @@ fuzz_userq_modify(int fd)
 	igt_assert_f(ret == -1 && errno == EINVAL,
 		     "USERQ MODIFY nonexistent queue: ret=%d errno=%d\n", ret,
 		     errno);
+}
+
+/* SIGNAL already exists on the staging kernel; struct drm_amdgpu_userq_signal
+ * is identical between the vendored header and the unified kernel's current
+ * UAPI (verified against both), so this fuzzes it directly with no local
+ * redefinition needed.
+ */
+static void
+fuzz_userq_signal(int fd)
+{
+	struct drm_amdgpu_userq_signal signal = {};
+	int ret;
+
+	signal.queue_id = UINT32_MAX;
+	errno = 0;
+	ret = drmIoctl(fd, DRM_IOCTL_AMDGPU_USERQ_SIGNAL, &signal);
+	igt_assert_f(ret == -1 && errno == ENOENT,
+		     "SIGNAL invalid queue_id: ret=%d errno=%d\n", ret, errno);
+
+	memset(&signal, 0, sizeof(signal));
+	signal.num_syncobj_handles = 1;
+	signal.syncobj_handles = 0x1;
+	errno = 0;
+	ret = drmIoctl(fd, DRM_IOCTL_AMDGPU_USERQ_SIGNAL, &signal);
+	igt_assert_f(ret == -1 && (errno == EFAULT || errno == EINVAL),
+		     "SIGNAL invalid syncobj_handles pointer: ret=%d errno=%d\n",
+		     ret, errno);
+
+	memset(&signal, 0, sizeof(signal));
+	signal.num_bo_read_handles = UINT32_MAX;
+	errno = 0;
+	ret = drmIoctl(fd, DRM_IOCTL_AMDGPU_USERQ_SIGNAL, &signal);
+	igt_assert_f(ret == -1 && errno == EINVAL,
+		     "SIGNAL oversized num_bo_read_handles: ret=%d errno=%d\n",
+		     ret, errno);
+
+	memset(&signal, 0, sizeof(signal));
+	signal.num_bo_write_handles = UINT32_MAX;
+	errno = 0;
+	ret = drmIoctl(fd, DRM_IOCTL_AMDGPU_USERQ_SIGNAL, &signal);
+	igt_assert_f(ret == -1 && errno == EINVAL,
+		     "SIGNAL oversized num_bo_write_handles: ret=%d errno=%d\n",
+		     ret, errno);
 }
 
 static void
@@ -308,11 +403,17 @@ int igt_main()
 	igt_subtest("userq-modify-fuzzing")
 		fuzz_userq_modify(fd);
 
+	igt_subtest("userq-signal-fuzzing")
+		fuzz_userq_signal(fd);
+
 	igt_subtest("gem-open-global-fuzzing")
 		fuzz_gem_open_global(fd);
 
 	igt_subtest("vm-l2trap-fuzzing")
 		fuzz_vm_l2trap(fd);
+
+	igt_subtest("dev-info-aperture-fuzzing")
+		fuzz_dev_info_aperture(fd);
 
 	igt_fixture()
 		drm_close_driver(fd);
