@@ -986,6 +986,13 @@ user_queue_destroy(amdgpu_device_handle device_handle, struct amdgpu_ring_contex
 				 ctxt->queue.mc_addr, USERMODE_QUEUE_SIZE);
 }
 
+/*
+ * Known, unfixed issue: on a unified-interface kernel/GFX1200 ASIC, creating
+ * a real GFX user queue through this function hits one of the igt_assert_eq
+ * (r, 0) checks below with an actual -EINVAL, surfaced via
+ * tests/amdgpu/amd_fuzzing.c's concurrent-userq-fuzzing subtest. Needs its
+ * own dedicated investigation.
+ */
 static void
 user_queue_create(amdgpu_device_handle device_handle, struct amdgpu_ring_context *ctxt,
 			      unsigned int type)
