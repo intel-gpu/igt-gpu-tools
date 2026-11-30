@@ -11,6 +11,7 @@ igt@kms_flip_scaled_crc@.*(yf|y)tile.*
 igt@kms_addfb_basic@addfb25-y-tiled-small-legacy
 igt@kms_pipe_stress@stress-xrgb8888-(y|yf)tiled
 igt@kms_plane@pixel-format-(y|yf)-tiled.*
+igt@kms_plane_scaling@plane-.*-max-crc.*-(y|yf)-tiled$
 ##############################################################################
 # Valid skip: Test skip due to hybrid config requirement
 ##############################################################################
@@ -113,6 +114,7 @@ igt@kms_rotation_crc@primary-4-tiled-reflect-x.*
 igt@kms_(plane_lowres|plane_multiple|rotation_crc|big_fb|flip_scaled_crc)@.*(x-tile|xtile|tiling-x).*
 igt@kms_pipe_stress@stress-xrgb8888-xtiled
 igt@kms_plane@pixel-format-x-tiled.*
+igt@kms_plane_scaling@plane-.*-max-crc.*-x-tiled$
 ##############################################################################
 # Valid skip: DRRS not supported on LNL+
 ##############################################################################
