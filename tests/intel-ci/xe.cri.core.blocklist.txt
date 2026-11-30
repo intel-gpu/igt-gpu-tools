@@ -72,3 +72,17 @@ igt@xe_mmap@small-bar
 ##################################################################
 igt@xe_vm@single-op-map-mirror-over-bound
 ##################################################################
+#Valid Skip: bo_size (3/8 of VRAM) exceeds usable system
+# memory -> ws==0 -> skip
+##################################################################
+igt@xe_evict@evict(?:-beng)?-large-multi-vm(?:-cm)?
+##################################################################
+# Valid Skip: csc_hw_err debugfs support is currently not required
+##################################################################
+igt@xe_survivability@runtime-survivability
+##################################################################
+#Obsolete: CPU-bind implementation replaced legacy GPU-bind
+# mechanism
+##################################################################
+igt@xe_vm@bind-array-enobufs
+##################################################################
