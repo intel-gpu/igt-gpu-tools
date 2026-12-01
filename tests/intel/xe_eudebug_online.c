@@ -1817,24 +1817,99 @@ static bool set_resume_on_halted_thread(struct online_debug_data *data)
 	return false;
 }
 
+static int set_resume_on_halted_threads(struct online_debug_data *data,
+					int *slots_resumed,
+					bool allow_teardown_err)
+{
+	uint32_t thread_resume_pos = offsetof(struct sip_arf_dump, rsvd1.thread_resume);
+	size_t total = (size_t)data->w_dim.x * data->w_dim.y;
+	size_t bytes = total * sizeof(struct sip_arf_dump);
+	struct sip_arf_dump *arf_dumps;
+	ssize_t n;
+	int resumed = 0, done = 0;
+
+	if (data->vm_fd < 0) {
+		if (allow_teardown_err)
+			return 0;
+		igt_assert(data->vm_fd >= 0);
+	}
+
+	arf_dumps = malloc(bytes);
+	igt_assert(arf_dumps);
+
+	fsync(data->vm_fd);
+	n = pread(data->vm_fd, arf_dumps, bytes, data->target_offset);
+	if (n != bytes) {
+		int err = n < 0 ? -errno : -EIO;
+
+		free(arf_dumps);
+		if (allow_teardown_err && err == -EINVAL) {
+			igt_debug("Final/stale ARF read failed: ret=%d\n", err);
+			return 0;
+		}
+		igt_assert_eq(n, bytes);
+	}
+
+	for (int y = 0; y < data->w_dim.y; y++) {
+		for (int x = 0; x < data->w_dim.x; x++) {
+			size_t idx = (size_t)y * data->w_dim.x + x;
+			struct sip_arf_dump *d = &arf_dumps[idx];
+
+			if (d->rsvd0.thread_halted == 1 && d->rsvd1.thread_resume != 1) {
+				__off64_t offset = idx * sizeof(*d);
+
+				print_sip_arf_dump(d, x, y);
+				vm_write_target_u32(data, 1, offset + thread_resume_pos);
+				resumed++;
+				done++;
+			} else if (d->rsvd1.thread_resume == 1) {
+				done++;
+			}
+		}
+	}
+
+	if (resumed)
+		fsync(data->vm_fd);
+
+	free(arf_dumps);
+	*slots_resumed = done;
+
+	return resumed;
+}
+
 static void sync_host_e64_resume_trigger(struct xe_eudebug_debugger *d,
 					 struct drm_xe_eudebug_event *e)
 {
 	struct drm_xe_eudebug_event_sync_host *es = (void *) e;
 	struct online_debug_data *data = d->data;
+	int total = data->w_dim.x * data->w_dim.y;
+	int slots_resumed = data->thread_resumed;
+	uint64_t seqno = 0;
 	static int count = 1;
-
-	if (!(data->thread_resumed < data->w_dim.x * data->w_dim.y))
-		return;
+	int resumed;
+	int ret;
 
 	igt_debug("sync_host_e64_resume_trigger count = %d\n", count);
 
-	if (set_resume_on_halted_thread(data))
-		data->thread_resumed++;
+	resumed = set_resume_on_halted_threads(data, &slots_resumed,
+					       data->thread_resumed >= total);
+	data->thread_resumed = slots_resumed;
 
-	data->last_eu_control_seqno = eu_ctl_resume(d->master_fd, d->fd, es->client_handle,
-				      es->exec_queue_handle, es->lrc_handle,
-				      NULL, 0);
+	/*
+	 * A thread can write thread_halted before hitting sync.host, so keep
+	 * issuing RESUME on trailing SYNC_HOST events; ignore -EINVAL/-ENOTCONN
+	 * once all threads have been resumed and the context may be gone.
+	 */
+	ret = __eu_ctl_from_event(d->fd, e, DRM_XE_EUDEBUG_EU_CONTROL_CMD_RESUME, &seqno);
+	if (!ret) {
+		data->last_eu_control_seqno = seqno;
+	} else if (resumed || data->thread_resumed < total ||
+		   (ret != -EINVAL && ret != -ENOTCONN)) {
+		igt_assert_eq(ret, 0);
+	} else {
+		igt_debug("Final/stale resume failed: ret=%d, seqno=%llu, resumed=%d/%d\n",
+			  ret, es->base.seqno, data->thread_resumed, total);
+	}
 
 	count++;
 }
