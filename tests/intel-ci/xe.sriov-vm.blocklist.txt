@@ -88,4 +88,5 @@ igt@xe_pm@d3cold.*
 igt@xe_pm@d3hot.*
 igt@xe_pm@vram-d3cold-threshold
 igt@xe_pm@s3-d3cold-basic-exec
+igt@xe_pm@s3-d3hot-basic-exec
 igt@xe_pm@s4-d3(?:hot|cold)-basic-exec.*
