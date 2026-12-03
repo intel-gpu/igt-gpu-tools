@@ -286,6 +286,12 @@ static void ignore_aer_in_dmesg(void)
 	igt_emit_ignore_dmesg_regex(aer_msg);
 }
 
+/* Dmesg regex to inform igt_runner not to treat the expected correctable error messages as failures */
+static void ignore_corr_err_in_dmesg(void)
+{
+	igt_emit_ignore_dmesg_regex("SIGID=203 CORRECTED");
+}
+
 static bool uncorr_error_recovered;
 
 /**
@@ -469,6 +475,8 @@ static void test_inject_core_compute_corr_error(struct xe_mmio *mmio, int fd,
 			igt_assert_f(false, "Failed to subscribe to error event (ret=%d)\n", ret);
 		}
 	}
+
+	ignore_corr_err_in_dmesg();
 
 	for (uint32_t i = 0; i < ntimes; i++) {
 		igt_debug("****** Injection iteration: %u ***********\n", i + 1);
