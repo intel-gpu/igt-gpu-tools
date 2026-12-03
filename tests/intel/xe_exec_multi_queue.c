@@ -14,6 +14,7 @@
 #include "igt.h"
 #include "xe_drm.h"
 #include "igt_core.h"
+#include "igt_sysfs.h"
 #include "lib/igt_syncobj.h"
 
 #include "xe/xe_ioctl.h"
@@ -1106,10 +1107,23 @@ int igt_main()
 		{ NULL },
 	};
 	int fd, gt, class;
+	int dir;
 
 	igt_fixture() {
 		fd = drm_open_driver(DRIVER_XE);
 		igt_require(xe_has_multi_queue_engine(fd));
+
+		dir = igt_sysfs_drm_module_params_open();
+		if (dir >= 0) {
+			int debug_mask = igt_drm_debug_mask_get(dir);
+			unsigned int bit_to_clear = DRM_UT_DRIVER;
+
+			close(dir);
+			if (debug_mask > 0 && (debug_mask & bit_to_clear)) {
+				igt_install_exit_handler(igt_drm_debug_mask_reset_exit_handler);
+				update_debug_mask_if_ci(debug_mask & ~bit_to_clear);
+			}
+		}
 	}
 
 	igt_subtest_f("sanity")
