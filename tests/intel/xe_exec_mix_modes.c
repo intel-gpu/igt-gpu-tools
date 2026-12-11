@@ -159,7 +159,7 @@ run_job(int fd, struct drm_xe_engine_class_instance *hwe,
 		igt_gettime(&tv);
 		for (int i = 0; i < NUM_INTERRUPTING_JOBS; i++)
 		{
-			struct xe_spin *spin_arg;
+			struct xe_spin *spin_arg = NULL;
 
 			if (job_type == SPINNER_INTERRUPTED &&
 			    engine_execution_mode == EXEC_MODE_DMA_FENCE &&
