@@ -217,3 +217,8 @@ igt@xe_exec_sip@invalidinstr-thread-enabled
 igt@xe_exec_sip@invalidinstr-walker-enabled
 igt@xe_exec_sip_eudebug@breakpoint-writesip
 igt@xe_exec_sip_eudebug@wait-writesip-nodebug
+igt@xe_survivability@i2c-functionality
+igt@xe_configfs@survivability-mode
+igt@xe_drm_fdinfo@mem-shared
+igt@xe_drm_fdinfo@mem-total-resident
+igt@xe_drm_fdinfo@mem-active
