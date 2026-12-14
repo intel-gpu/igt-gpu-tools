@@ -289,7 +289,9 @@ static void ignore_aer_in_dmesg(void)
 /* Dmesg regex to inform igt_runner not to treat the expected correctable error messages as failures */
 static void ignore_corr_err_in_dmesg(void)
 {
-	igt_emit_ignore_dmesg_regex("SIGID=203 CORRECTED");
+	const char *corr_msg = "SIGID=203 CORRECTED"
+			       "|RAS.: counter threshold crossed";
+	igt_emit_ignore_dmesg_regex(corr_msg);
 }
 
 static bool uncorr_error_recovered;
