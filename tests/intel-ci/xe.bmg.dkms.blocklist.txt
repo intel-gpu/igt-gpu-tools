@@ -8,3 +8,7 @@ igt@xe_survivability@runtime-survivability
 igt@xe_wedged@basic-wedged
 igt@xe_mempage_offline@inject.*
 ##################################################################
+# force-load probes all eligible GPUs, including the MTL/ARL host GPU when
+# testing CRI.
+##################################################################
+igt@xe_module_load@force-load
