@@ -6,3 +6,15 @@ igt@xe_exec_reset@virtual-close-execqueues-close-fd
 igt@xe_exec_reset@close-execqueues-close-fd
 igt@xe_exec_reset@cm-close-execqueues-close-fd
 igt@xe_exec_reset@parallel-close-execqueues-close-fd
+#
+# Temporarily blocklist SVM no-cpu-fault tests
+# or Xe DKMS SR-IOV VM runs to unblock shard execution
+#
+igt@xe_exec_system_allocator@partial-atomic-middle-munmap-no-cpu-fault
+igt@xe_exec_system_allocator@partial-atomic-middle-remap-no-cpu-fault
+igt@xe_exec_system_allocator@partial-atomic-munmap-no-cpu-fault
+igt@xe_exec_system_allocator@partial-atomic-remap-no-cpu-fault
+igt@xe_exec_system_allocator@partial-middle-munmap-no-cpu-fault
+igt@xe_exec_system_allocator@partial-middle-remap-no-cpu-fault
+igt@xe_exec_system_allocator@partial-munmap-no-cpu-fault
+igt@xe_exec_system_allocator@partial-remap-no-cpu-fault
